@@ -1,0 +1,14 @@
+[project]
+name = "before-you-file"
+version = "0.1.0"
+description = "Read-only evidence checks for a new GitHub bug draft"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dependencies = []
+
+[project.scripts]
+before-you-file = "before_you_file.__main__:main"
+
+[tool.setuptools]
+packages = ["before_you_file"]

@@ -1,0 +1,95 @@
+import io
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from before_you_file.__main__ import parser
+from before_you_file.draft import parse
+from .fixtures import DRAFT, HEAD, PATH, TITLE, Fake, run
+
+
+class DraftTests(unittest.TestCase):
+    def test_cli_requires_inputs_and_preserves_repeatable_claims(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as usage:
+            parser().parse_args(["--repo", "owner/project"])
+        self.assertEqual(usage.exception.code, 2)
+        args = parser().parse_args(["--repo", "owner/project", "--draft", "issue.md",
+                                    "--tested-sha", HEAD, "--symbol", "one", "--symbol", "two",
+                                    "--error-text", "bad row", "--error-text", "bad field", "--json"])
+        self.assertEqual(args.draft, Path("issue.md"))
+        self.assertEqual(args.symbol, ["one", "two"])
+        self.assertEqual(args.error_text, ["bad row", "bad field"])
+        self.assertTrue(args.json)
+
+    def test_example_and_heading_variants(self):
+        parsed = parse(DRAFT.replace("behavior", "behaviour:").replace("## Environment", "### Version"))
+        self.assertEqual(parsed["title"], TITLE)
+        self.assertEqual(parsed["h1_count"], 1)
+        self.assertEqual(parsed["sections"], dict(steps=True, expected=True, actual=True, environment=True))
+
+    def test_fenced_headings_comments_and_safe_paths(self):
+        md = DRAFT + """
+<!-- # Hidden `comment.py` -->
+~~~sh
+# Ignore this
+`fenced.py`
+~~~
+`src/palette.py` `./local.py` `../secret.py` `/root.py` `https://host/file.py`
+`foo.bar` `run tool.py` `script.py:123` `test.js` `src/palette.py`
+"""
+        result = parse(md)
+        self.assertEqual(result["h1_count"], 1)
+        self.assertEqual(result["inferred_paths"], [PATH, "test.js"])
+
+    def test_fenced_reproduction_counts_as_content(self):
+        text = DRAFT[:DRAFT.index("1.")] + "```sh\n# test\nrun\n```\n" + DRAFT[DRAFT.index("## Expected"):]
+        self.assertEqual(run(text=text)[0], 0)
+
+    def test_empty_or_placeholder_sections_skip_network(self):
+        for value in ["", "   ", "TODO", "<!-- Add actual result -->", "1. **TBD**", "1."]:
+            with self.subTest(value=value):
+                client = Fake()
+                md = DRAFT.split("## Actual")[0] + f"## Actual\n{value}\n## Environment\nLinux"
+                code, report = run(text=md, client=client)
+                self.assertEqual((code, client.calls), (12, []))
+                self.assertFalse(report["draft"]["sections"]["actual"])
+
+    def test_title_override_and_explicit_paths(self):
+        text = DRAFT[len(TITLE) + 2:] + "\n`wrong.py`"
+        self.assertEqual(run(text=text)[0], 12)
+        code, report = run(text=text, flags=["--title", TITLE, "--path", PATH])
+        self.assertEqual(code, 0)
+        self.assertEqual(report["draft"]["path_source"], "explicit")
+        self.assertEqual([c["value"] for c in report["claims"]], [PATH])
+        self.assertEqual(run(text=DRAFT + "\n#" + " " + TITLE, flags=["--title", TITLE])[0], 12)
+
+    def test_inline_path_is_checked(self):
+        code, report = run(text=DRAFT + "\n`missing.py`")
+        self.assertEqual((code, report["claims"][0]["status"]), (12, "not_found"))
+
+    def test_local_evidence_and_draft_are_inert(self):
+        with TemporaryDirectory() as folder:
+            target = Path(folder) / "marker"
+            evidence = Path(folder) / "output.log"
+            text = DRAFT + f"\n```sh\ntouch {target}\n```"
+            flags = ["--evidence", str(evidence)]
+            self.assertEqual(run(text=text, flags=flags)[0], 12)
+            evidence.touch()
+            self.assertEqual(run(text=text, flags=flags)[0], 12)
+            evidence.write_bytes(b"data")
+            code, report = run(text=text, flags=flags * 2)
+            self.assertEqual(code, 0)
+            self.assertEqual([e["bytes"] for e in report["draft"]["evidence"]], [4, 4])
+            self.assertNotIn("data", str(report["draft"]["evidence"]))
+            self.assertFalse(target.exists())
+
+    def test_invalid_inputs_stay_local(self):
+        for options in (dict(sha=HEAD[:7]), dict(sha="main"), dict(flags=["--path", "../private"]),
+                        dict(flags=["--repo", "owner/project/jobs"]), dict(flags=["--title", "Bug error"]),
+                        dict(flags=["--symbol", "encode"]), dict(flags=["--error-text", "missing"])):
+            with self.subTest(options=options):
+                code, report = run(**options)
+                self.assertEqual((code, report["sources"]), (12, []))
+                for claim in report["claims"]:
+                    self.assertEqual(claim["status"], "not_checked")
