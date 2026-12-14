@@ -18,16 +18,50 @@ MENTION = re.compile(rf"\b{AI}\b|\b(?:generative|automated|machine[ -]generated|
 ISSUE = re.compile(r"\b(?:issues?|bugs?|reproduc\w*|contributions?)\b", re.I)
 RESTRICT = re.compile(r"\b(?:no|must|only|never|require[ds]?|mandatory|prohibited|should|avoid|"
                       r"forbidden|instead|before|don't|not|disallowed|human|approval|template)\b", re.I)
+FIELD = re.compile(r"^(?:name|title|labels?|id|options|placeholder|required|blank_issues_enabled)\s*:", re.I)
+SUBMISSION = re.compile(r"\b(?:issues?|bug reports?|filing|submitting|submissions?)\b", re.I)
+OBLIGATION = re.compile(
+    r"\b(?:must|shall|mandatory|require[ds]?|only (?:if|when|with|after|accept|allow)|"
+    r"(?:do not|don't|never|cannot|may not) (?:open|file|submit|create|include|use|accept|allow)|"
+    r"(?:accepted|allowed|permitted) (?:unless|if|with|after)|not (?:be )?(?:accepted|allowed|permitted)|"
+    r"(?<!not )(?:prohibited|forbidden|banned|disallowed)|without (?:a |an )?(?:repro\w*|review|approval))\b", re.I)
+ISSUE_INSTRUCTION = re.compile(
+    r"\b(?:(?:open|file|submit|create) (?:an? |new )?(?:issue|bug report) with|"
+    r"(?:before|when) (?:opening|filing|submitting) (?:an? |new )?(?:issue|bug report)|"
+    r"use (?:the |our )?(?:issue|bug report) template)\b|"
+    r"^(?:please )?(?:include|attach|provide|list)\b.*\b(?:in|when reporting|with) .*?\b(?:issues?|bug reports?)\b", re.I)
+AI_INSTRUCTION = re.compile(
+    r"\b(?:disclos\w*|human (?:review|approval)|(?:reviewed|approved) by a human|"
+    r"(?:declare|acknowledge|document) (?:any |your )?(?:use of )?ai)\b", re.I)
+CONTRIBUTION = re.compile(r"\b(?:contributions?|contributors?|pull requests?|prs?|ai use|agent use)\b", re.I)
+
+
+def requires_review(sentence, template):
+    if ISSUE_INSTRUCTION.search(sentence):
+        return True
+    if template and re.search(r"\b(?:must|please) (?:include|provide|attach) (?:a |an )?(?:repro\w*|logs?)\b",
+                              sentence, re.I):
+        return True
+    ai = MENTION.search(sentence)
+    if ai and AI_INSTRUCTION.search(sentence):
+        return True
+    if SUBMISSION.search(sentence) or (ai and CONTRIBUTION.search(sentence)):
+        return bool(OBLIGATION.search(sentence) or (ai and sentence.lower().startswith("no ")))
+    return False
 
 
 def classify(line, template=False):
     clean = " ".join(line.strip(" \t#*-_").replace("**", "").split())
-    if BAN.fullmatch(clean) and not line.startswith(("    ", "\t")):
-        return "prohibited"
-    if (MENTION.search(clean) or re.search(r"blank_issues_enabled\s*:\s*false", clean, re.I)
-            or (RESTRICT.search(clean) and (template or ISSUE.search(clean)))):
+    # Quote relevant form settings, but read prose in descriptions and Markdown blocks.
+    if template and FIELD.match(clean):
+        return "info"
+    if template:
+        clean = re.sub(r"^(?:value|description):\s*", "", clean, flags=re.I).strip("\"'")
+    if BAN.fullmatch(clean):
+        return "review" if line.startswith(("    ", "\t")) else "prohibited"
+    if any(requires_review(s, template) for s in re.split(r"(?<=[.!?])\s+", clean)):
         return "review"
-    if ISSUE.search(clean) or "blank_issues_enabled" in clean:
+    if MENTION.search(clean) or ISSUE.search(clean) or (template and RESTRICT.search(clean)) or "blank_issues_enabled" in clean:
         return "info"
     return None
 

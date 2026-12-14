@@ -1,7 +1,7 @@
 import unittest
 from collections import Counter
 
-from .fixtures import (BASE, ERROR, FLAGS, HEAD, OLD, PATH, SOURCE, SYMBOL, Fake,
+from .fixtures import (BASE, ERROR, FLAGS, HEAD, OLD, PATH, SOURCE, SYMBOL, TITLE, Fake,
                        changed, issue, pr, run)
 from .replay import CODES, rows
 from before_you_file.github import Missing, Unavailable
@@ -93,24 +93,92 @@ class GateTests(unittest.TestCase):
     def test_verdict_precedence(self):
         opts = dict(flags=FLAGS, sha=OLD, files={"AGENTS.md": "No AI-generated issues."},
                     diff={"status": "ahead", "files": [changed()]},
-                    items=[issue()], page={"incomplete_results": True})
-        self.assertEqual(run(**opts)[0], 13)  # explicit gate beats stale
+                    items=[issue(TITLE, None, number=10)], page={"incomplete_results": True})
+        code, output = run(**opts, human=True)
+        self.assertEqual(code, 13)
+        self.assertIn("Duplicate #10 https://github.com/owner/project/issues/10", output.splitlines()[1])
+        self.assertIn("Same title", output.splitlines()[2])
+        self.assertEqual(output.count("/issues/10"), 1)
         opts["files"] = {}
+        code, r = run(**opts)
+        self.assertEqual((code, r["verdict"]), (10, "DUPLICATE"))
+        self.assertEqual(r["upstream"]["changed_claims"], [PATH])
+        self.assertTrue(r["needs_evidence"])
+        self.assertTrue(r["unchecked"])
+        del opts["items"]
         self.assertEqual(run(**opts)[0], 11)  # stale beats incomplete
         del opts["sha"]
-        self.assertEqual(run(**opts)[0], 14)  # incomplete beats missing and duplicate
+        self.assertEqual(run(**opts)[0], 14)  # incomplete beats missing
         del opts["page"]
-        self.assertEqual(run(**opts)[0], 12)  # missing beats duplicate
-        opts["files"] = {PATH: SOURCE}
-        self.assertEqual(run(**opts)[0], 10)
+        self.assertEqual(run(**opts)[0], 12)
+
+    def test_exact_title_needs_three_terms_without_corroboration(self):
+        for title, expected in (("Cobalt swatch", 0), ("Missing cobalt swatch", 10)):
+            code, r = run(flags=["--title", title], items=[issue(title.upper(), None)])
+            self.assertEqual(code, expected)
+            self.assertEqual(r["candidates"][0]["duplicate"], expected == 10)
+
+    def test_same_function_different_symptom(self):
+        path = "src/pipeline/logs.rs"
+        title = "Two trailing blank lines push the final lines out of a level 3 log view"
+        audit = issue("Audit reports zero answer lines kept in the view with line-number prefixes",
+                      f"Two level 3 log samples. See log_digest in {path}.", number=10)
+        code, r = run(flags=["--title", title, "--path", path, "--symbol", "log_digest"],
+                      files={path: "fn log_digest() {}"}, items=[audit])
+        self.assertEqual(code, 0)
+        candidate, = r["candidates"]
+        self.assertFalse(candidate["duplicate"])
+        self.assertIn("Shared symbol: log_digest", candidate["reasons"])
+        self.assertEqual(candidate["shared_terms"], [])
+
+    def test_symptom_overlap_across_revisions(self):
+        path = "src/WebStudio.tsx"
+        title = "Show My Agent reports desktop styles after switching to Phone with an element selected"
+        previous = issue("Show My Agent keeps the previous breakpoint's computed styles after a preset switch",
+                         f"An element selected on Desktop retains computedStyles after switching to Phone. {path}",
+                         state="closed", number=6)
+        opts = dict(flags=["--title", title, "--path", path, "--symbol", "computedStyles"],
+                    files={path: "const computedStyles = {}"}, sha=OLD, items=[previous])
+        for diff in ({"status": "diverged"}, {"status": "ahead", "files": [changed(path)]}):
+            code, r = run(**opts, diff=diff)
+            self.assertEqual((code, r["verdict"]), (10, "DUPLICATE"))
+            self.assertTrue(r["candidates"][0]["duplicate"])
+            self.assertTrue(r["unchecked"] or r["upstream"]["changed_claims"])
+        # A template or sample file can be the only path in an unedited draft.
+        self.assertEqual(run(flags=["--title", title], items=[previous])[0], 10)
+        previous["body"] = previous["body"].replace("Phone", "Tablet")
+        self.assertEqual(run(flags=["--title", title], items=[previous])[0], 0)
+        self.assertEqual(run(**opts)[0], 10)  # 6/7 with location evidence
+        previous["body"] = previous["body"].replace("Desktop", "Tablet")
+        self.assertEqual(run(**opts)[0], 0)  # 5/7 falls below 75%
+        # A changelog can repeat the entire symptom without being about this bug.
+        previous["title"] = "Release maintenance update"
+        previous["body"] = f"{title} in {path}"
+        self.assertEqual(run(**opts)[0], 0)
+
+    def test_failed_pr_lookup_preserves_another_match_on_the_same_page(self):
+        code, r = run(items=[pr(body=None), issue(TITLE, None, number=2)],
+                      fail={BASE + "/pulls/1": Missing("404")})
+        self.assertEqual(code, 10)
+        self.assertEqual([c["duplicate"] for c in r["candidates"]], [None, True])
+        self.assertTrue(r["unchecked"])
+
+    def test_positive_match_survives_partial_inspection(self):
+        for options in (dict(items=[issue(), issue()]),
+                        dict(items=[pr()], changes=[changed(str(i)) for i in range(101)]),
+                        dict(items=[pr(title=TITLE, body=None)], fail={BASE + "/pulls/1": Missing("404")})):
+            code, r = run(flags=FLAGS, **options)
+            self.assertEqual(code, 10)
+            self.assertTrue(r["unchecked"])
+            self.assertTrue(r["candidates"][0]["duplicate"])
 
     def test_partial_search_and_inspection_fail_closed(self):
         cases = [dict(page={"items": None}), dict(page={"total_count": None}),
-                 dict(page={"incomplete_results": None}), dict(items=[issue(), issue()]),
+                 dict(page={"incomplete_results": None}), dict(items=[issue("Other"), issue("Other")]),
                  dict(items=[{"number": 1, "title": "Exporting palette"}]),
                  dict(items=[issue("Exporting palette") | {"body": 7}]),
-                 dict(items=[pr()], changes=[changed(str(i)) for i in range(101)]),
-                 dict(items=[pr()], fail={BASE + "/pulls/1": Missing("404")}),
+                 dict(items=[pr(body=None)], changes=[changed(str(i)) for i in range(101)]),
+                 dict(items=[pr(body=None)], fail={BASE + "/pulls/1": Missing("404")}),
                  dict(fail={BASE + "/contents": Unavailable("HTTP 403")})]
         for inputs in cases:
             with self.subTest(keys=list(inputs)):

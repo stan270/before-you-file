@@ -19,9 +19,11 @@ class PolicyTests(unittest.TestCase):
                                  [dict(path=path, line=2, text=line, status="prohibited")])
 
     def test_uncertain_rules_are_quoted_for_review(self):
-        for line in ("AI-generated issues are not prohibited.", "No AI-generated PRs.",
-                     "No AI issues.", "Agent use requires human approval.",
+        for line in ("No AI-generated PRs.", "No AI issues.", "Agent use requires human approval.",
                      "No AI-generated issues without review.", "Issues must include a log.",
+                     "AI-assisted contributions are allowed only after human review.",
+                     "When filing an issue, include a minimal example.",
+                     "Open an issue with: your system, agent and version.",
                      "No AI-generated issues\nwithout review.", "~~~\nNo AI-generated issues.\n~~~"):
             with self.subTest(line=line):
                 code, r = run(files={PATH: SOURCE, "AGENTS.md": line})
@@ -29,10 +31,43 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(r["policy"]["quotes"][0]["status"], "review")
                 self.assertTrue(r["unchecked"])
 
-    def test_template_rules_and_readme_fallback(self):
+    def test_template_metadata_and_product_descriptions_are_informational(self):
+        path = ".github/ISSUE_TEMPLATE/bug.yml"
+        template = """description: The tool crashed or did not run.
+  id: agent
+  label: Coding agent and version
+  options: [Copilot CLI, other]
+  required: true
+  required: false
+  label: What should this handle, and in which agent?
+  description: If this is not agent-related, enter "not applicable".
+  value: Before submitting, search existing issues. Never include API keys or private files.
+  value: Describe the problem first. Suggestions for agent setup are welcome."""
+        product = """A SQL Copilot that sees your tables.
+This agent requires Python 3.
+AI-generated issues are not prohibited."""
+        code, r = run(files={PATH: SOURCE, path: template, "README.md": product})
+        self.assertEqual((code, r["unchecked"]), (0, []))
+        quotes = r["policy"]["quotes"]
+        self.assertEqual(len(quotes), len(template.splitlines()) + len(product.splitlines()))
+        self.assertTrue(all(q["status"] == "info" for q in quotes))
+
+    def test_template_prose_can_still_gate_or_require_review(self):
+        path = ".github/ISSUE_TEMPLATE/bug.yml"
+        for text, expected in (("No AI-generated issues.", 13),
+                               ("    value: You must disclose AI use.", 14),
+                               ("    description: Issues must include a log.", 14),
+                               ("Please include a reproducer.", 14)):
+            with self.subTest(text=text):
+                code, r = run(files={PATH: SOURCE, path: "label: Agent\n" + text})
+                self.assertEqual(code, expected)
+                self.assertEqual(len(r["unchecked"]), int(expected == 14))
+
+    def test_template_config_and_readme_fallback(self):
         path = ".github/ISSUE_TEMPLATE/config.yml"
         code, r = run(files={PATH: SOURCE, path: "blank_issues_enabled: false", "README.md": "Report issues here."})
-        self.assertEqual(code, 14)
+        self.assertEqual(code, 0)
+        self.assertEqual(r["policy"]["quotes"][0]["status"], "info")
         self.assertEqual(r["policy"]["files"], [path, "README.md"])
         self.assertIn(BASE + "/contents/.github/ISSUE_TEMPLATE", str(r["sources"]))
         code, r = run(files={PATH: SOURCE, "CONTRIBUTING": "Report issues here.", "README.md": "General overview."})

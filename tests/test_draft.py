@@ -28,6 +28,76 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(parsed["h1_count"], 1)
         self.assertEqual(parsed["sections"], dict(steps=True, expected=True, actual=True, environment=True))
 
+    def test_title_fields_and_short_heading_variants(self):
+        for prompt in ("Minimal reproduction", "Steps to repro:", "Steps to reproduce the behaviour",
+                       "To reproduce", "Repro steps", "How to reproduce?"):
+            with self.subTest(prompt=prompt):
+                text = f"""<!-- Draft only -->
+Title: {TITLE}
+## Version / environment
+Example 1.2
+## {prompt}
+Export a cobalt palette in `{PATH}`.
+## Expected
+Three swatches.
+## Actual
+Only two."""
+                code, report = run(text=text)
+                self.assertEqual((code, report["draft"]["title"]), (0, TITLE))
+
+    def test_title_precedence_and_ambiguous_inputs(self):
+        for wrapper in ("", "# Issue draft — owner/project\n", "# Draft issue\n", "# Bug report\n"):
+            with self.subTest(wrapper=wrapper):
+                text = wrapper + DRAFT.replace("# " + TITLE, "**Title:** " + TITLE)
+                self.assertEqual(run(text=text)[1]["draft"]["title"], TITLE)
+                self.assertEqual(parse(text, "An override")["title"], "An override")
+                code, r = run(text=text + "\nTitle: A second draft")
+                self.assertEqual((code, r["sources"]), (12, []))
+        self.assertEqual(parse("Title: Another subject\n" + DRAFT)["title"], TITLE)
+        for line in ("~~~\nTitle: Hidden topic\n~~~", "<!-- **Title:** Hidden topic -->", ""):
+            text = DRAFT.replace("# " + TITLE, "# Issue draft — owner/project\n" + line)
+            self.assertEqual(run(text=text)[0], 12)
+
+    def test_joint_prompt_and_explicit_command_and_build(self):
+        excerpt = f"""**Title:** {TITLE}
+**What happened, and what you expected**
+The tool drops swatches in `{PATH}`.
+I expected the last swatch to stay visible."""
+        code, r = run(text=excerpt)
+        self.assertEqual((code, r["sources"]), (12, []))
+        self.assertEqual(r["draft"]["sections"], dict(steps=False, expected=True, actual=True, environment=False))
+        text = excerpt + """
+Tested with the editor 0.1.8 on Linux.
+**The output, and the command or tool that produced it**
+~~~sh
+export-palette --all
+~~~"""
+        self.assertEqual(run(text=text)[0], 0)
+        self.assertEqual(run(text=text.replace("~~~sh", "~~~text"))[0], 12)
+        self.assertEqual(run(text=text.replace("the editor 0.1.8 on Linux", "3 rows"))[0], 12)
+
+    def test_joint_prompt_needs_observation_and_explicit_expectation(self):
+        draft = f"""# Issue draft — owner/project
+## Title
+{TITLE}
+## What happened?
+{{observation}}
+## Steps to reproduce
+Export the palette in `{PATH}`.
+## Editor version
+0.5.3"""
+        for observation in ("Only two rows. I expected three.",
+                            "I expected three, but only two appear.",
+                            "Observed: two rows.\nExpected: three rows."):
+            code, r = run(text=draft.format(observation=observation))
+            self.assertEqual((code, r["draft"]["title"]), (0, TITLE))
+        for observation in ("I expected three.", "Unexpected failure.", "Only two appear as expected.",
+                            "Only two.\nExpected: TODO", "Only two.\n~~~\nI expected three.\n~~~",
+                            "Only two.\n## Notes\nI expected three.", "Actual: TBD\nI expected three."):
+            with self.subTest(observation=observation):
+                code, r = run(text=draft.format(observation=observation))
+                self.assertEqual((code, r["sources"]), (12, []))
+
     def test_fenced_headings_comments_and_safe_paths(self):
         md = DRAFT + """
 <!-- # Hidden `comment.py` -->

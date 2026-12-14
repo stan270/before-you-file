@@ -84,22 +84,20 @@ def check_claims(repo, report):
 def verdict(report):
     if any(q["status"] == "prohibited" for q in report["policy"]["quotes"]):
         return "GATED"
+    if any(c["duplicate"] for c in report["candidates"]):
+        return "DUPLICATE"
     if report["upstream"]["changed_claims"]:
         return "STALE"
     if report["unchecked"]:
         return "UNCLEAR"
     if report["needs_evidence"]:
         return "NEEDS_EVIDENCE"
-    if any(c["duplicate"] for c in report["candidates"]):
-        return "DUPLICATE"
     return "GO"
 
 
 def check(args, client=None):
     needs = []
     parsed, claims = draft.preflight(args, needs)
-    if len(duplicates.terms(parsed["title"])) < 2:
-        needs.append("Use at least two informative title terms")
     report = {
         "repo": args.repo, "draft": parsed, "claims": claims, "needs_evidence": needs,
         "upstream": {"tested_sha": args.tested_sha.lower(), "tested_exists": None,

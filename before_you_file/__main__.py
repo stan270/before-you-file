@@ -13,7 +13,7 @@ def parser():
     cli.add_argument("--repo", required=True, metavar="OWNER/NAME")
     cli.add_argument("--draft", required=True, type=Path, help="UTF-8 Markdown file")
     cli.add_argument("--tested-sha", required=True, help="full 40-hex commit ID")
-    cli.add_argument("--title", help="override the Markdown H1")
+    cli.add_argument("--title", help="override the draft title")
     cli.add_argument("--evidence", action="append", default=[], type=Path, help="local file (repeatable)")
     cli.add_argument("--path", action="append", default=[],
                      help="repository file (repeatable, replaces inferred paths, required if none inferred)")
@@ -23,9 +23,19 @@ def parser():
     return cli
 
 
+def candidate_lines(candidate):
+    state = "merged" if candidate["merged"] else candidate["state"]
+    label = "Duplicate" if candidate["duplicate"] else "Candidate"
+    yield f'{label} #{candidate["number"]} {candidate["url"]} [{state}] {candidate["title"]}'
+    yield "  " + " | ".join(candidate["reasons"])
+
+
 def human(r):
     u, d = r["upstream"], r["draft"]
     yield f'{r["verdict"]}  {r["repo"]}  {d["title"]}'
+    for c in r["candidates"]:
+        if c["duplicate"]:
+            yield from candidate_lines(c)
     yield r["notice"]
     verified = "verified" if u["tested_exists"] else "unverified"
     yield f'Tested {u["tested_sha"]} ({verified})'
@@ -48,9 +58,8 @@ def human(r):
     for q in r["queries"]:
         yield f'Search {q["q"]}  total={q["total"]} complete={q["complete"]}'
     for c in r["candidates"]:
-        state = "merged" if c["merged"] else c["state"]
-        yield f'{c["url"]} [{state}] {c["title"]}  duplicate={c["duplicate"]}'
-        yield "  " + " | ".join(c["reasons"])
+        if not c["duplicate"]:
+            yield from candidate_lines(c)
     for key, label in (("needs_evidence", "Needed"), ("unchecked", "Unchecked"), ("sources", "GET")):
         for value in r[key]:
             yield f"{label}  {value}"
