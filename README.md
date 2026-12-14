@@ -1,6 +1,8 @@
 # Before You File
 
-Check a **new GitHub bug issue** before a human or agent submits it. The CLI compares the tested commit with the current default branch, checks code claims, quotes repository rules and looks for related issues and pull requests. It returns a verdict and receipts. It never files anything.
+Check a **new GitHub bug issue** before a human or agent submits it. The CLI compares the tested commit with the current default branch, checks code claims, quotes repository rules and looks for related issues and pull requests. It returns a verdict and receipts without filing an issue.
+
+**By default, Before You File uses only the Python standard library, makes only GitHub GET requests, uses no LLM and never executes draft or repository code.** Version 0.3.0 adds two [optional plugins](#optional-plugins) to the same CLI. Local reproduction requires explicit permission to run trusted code. Greenlight runs a separate, third-party executable.
 
 **GO only means the bounded checks passed. It does not prove the bug is real.** The reporter still needs to reproduce the behavior, read the receipts and decide whether to file.
 
@@ -63,12 +65,12 @@ Repeat these four flags as needed. More than five distinct code claims in total 
 |---|---:|---|
 | `GO` | 0 | Review the receipts and independently verify the bug. |
 | `DUPLICATE` | 10 | Inspect the linked issue or PR and its matching evidence. |
-| `STALE` | 11 | A claimed path changed between the older test and HEAD. Retest. |
-| `NEEDS_EVIDENCE` | 12 | Complete the draft or correct a missing file, symbol or error claim. |
+| `STALE` | 11 | A claimed path changed or the optional reproduction stopped failing at HEAD. Retest. |
+| `NEEDS_EVIDENCE` | 12 | Complete the draft, correct a missing claim or check the reproduction at the tested commit. |
 | `GATED` | 13 | Read the quoted explicit prohibition on AI or agent submissions before proceeding. |
 | `UNCLEAR` | 14 | Resolve a coverage gap, verify freshness or get human policy review. |
 
-Invalid CLI syntax exits 2. Local preflight failures return `NEEDS_EVIDENCE` and skip remote checks. After preflight, the first applicable verdict wins in this order.
+Invalid CLI syntax exits 2. Local preflight failures return `NEEDS_EVIDENCE` and skip remote checks. After preflight, the first applicable core verdict wins in this order.
 
 `GATED` → `DUPLICATE` → `STALE` → `UNCLEAR` → `NEEDS_EVIDENCE` → `GO`
 
@@ -96,15 +98,69 @@ A path with a directory qualifies as distinctive. Root file stems and symbols ne
 
 The limits are six queries of up to 256 characters, ten results per query, twelve unique candidates and 100 files per PR. PR metadata supplies merge status and the expected file count. Incomplete results, excess counts, failed inspections, rate limits and network errors block GO. The client uses GET only, a 10-second socket timeout and a 4 MB response cap. It follows no redirects and performs no retries.
 
+## Optional plugins
+
+Add either or both sets of flags to the usual draft check. Only requested plugins appear in the JSON `plugins` list and human receipt, alongside the original `core_verdict`. Each entry gives a status, a reason and a `runs` list. Runs include exit codes, timeouts and up to the first 4,096 bytes of combined stdout and stderr, with truncation marked. Reproduction also records both SHAs.
+
+If local preflight stops the check (including the claim limit), or the core returns `GATED` or `DUPLICATE`, each requested plugin records `SKIPPED` and the reason. Otherwise the requested checks can add evidence. **Every core non-GO stands.** On a core `GO`, the CLI applies the local result first. Greenlight can change a remaining `GO` to `UNCLEAR` only.
+
+### Reproduce in a local checkout
+
+**Run only a trusted command on trusted revisions. This is not a sandbox.** The command can access the network, read files and modify anything your account can, including your original checkout. Review both commits first.
+
+```sh
+python3 -m before_you_file \
+  --repo owner/project --draft draft.md --tested-sha "$TESTED_SHA" \
+  --repro-checkout /path/to/project \
+  --repro-command 'python3 -m unittest tests.test_palette' \
+  --allow-local-code-execution --expect-failure 'AssertionError' --repro-timeout 60
+```
+
+Supply all three of `--repro-checkout`, `--repro-command` and `--allow-local-code-execution`. The command comes only from the CLI. Provide Git on PATH and a Python maintenance release with `tarfile.data_filter` for safe extraction.
+
+The plugin checks that the tested SHA and the **upstream default-branch HEAD established by the core** are local commits. It reads local objects through a temporary bare repository with no remotes. It never fetches or switches branches. It uses `git archive` to export both commits to separate temporary directories before running the command, even for identical SHAs. Local edits, untracked files, Git metadata and submodule contents are absent from the exports. Archive attributes apply.
+
+A normal nonzero exit means reproduced. Use the optional, case-sensitive `--expect-failure TEXT` to distinguish the expected failure from setup errors. The plugin searches the entire combined stream, including text beyond the receipt excerpt. A zero exit always means the bug did not reproduce.
+
+| Tested commit | Upstream HEAD | Reproduction status |
+|---|---|---|
+| Reproduced | Reproduced | `SUPPORTS_FILING` keeps core `GO` |
+| Reproduced | Zero exit | `STALE` |
+| Zero exit | Run skipped | `NEEDS_EVIDENCE` |
+
+The plugin stops with `UNCLEAR` if a revision is unavailable, an export or launch fails, a command times out or dies by signal, or a nonzero exit lacks the required text.
+
+### Check an existing issue with Greenlight
+
+[Greenlight](https://github.com/CloudCorpRecords/greenlight) is optional third-party software. Review it and its configuration first. Its network activity and any writes are outside the core's GET-only guarantee. Before You File neither bundles nor installs Greenlight.
+
+```sh
+python3 -m before_you_file \
+  --repo owner/project --draft draft.md --tested-sha "$TESTED_SHA" \
+  --greenlight-issue https://github.com/owner/project/issues/42
+```
+
+Supply an existing issue in the same repository. The CLI validates the HTTPS URL and positive issue number, rejecting PR links, query strings and fragments. Greenlight handles the lookup. The adapter runs only `greenlight check URL` using the installed executable on PATH. Set `--greenlight-command '/path/to/greenlight'` for an explicit command prefix. There is no automatic `npx` fallback.
+
+The adapter looks for a single verdict at the start of successful output, such as `[GO] owner/project#42`, `Verdict: GO` or `GO`. A bracketed issue reference must match the requested issue. `RISKY`, `TAKEN`, `GATED` and `STALE` are Greenlight findings about that issue. Each blocks an otherwise passing draft with `UNCLEAR`. Missing executables, failures, timeouts, truncated output, conflicting verdicts and unknown formats give plugin status `UNCLEAR`.
+
+### Command handling
+
+Both plugins split command strings with `shlex` and run argument lists without a shell or interactive input. Each command has a 30-second timeout by default. Set `--repro-timeout` per test run and `--greenlight-timeout` per issue check. Git operations each have a 30-second limit.
+
+Child processes inherit only basic path, home, locale and OS settings. **Neither plugin receives `GITHUB_TOKEN`, `GH_TOKEN` or other credential variables.** If Greenlight needs authentication, configure it separately. Programs can still read configuration and credentials from disk. Keep secrets out of commands and logs. Receipts omit command arguments and redact known credential values from excerpts, but arbitrary output can still contain sensitive data.
+
+See [separate maintainer tools and related projects](docs/integrations.md).
+
 ## Safety and development
 
-Selected title words and claim strings **go to GitHub in search queries**. Redact secrets first. Draft bodies and local evidence files are never uploaded. The optional token is used for authorization and never logged or saved. Receipts may contain private paths, error strings and repository quotes. Handle them accordingly.
+Selected title words and claim strings **go to GitHub in search queries**. Redact secrets first. The core never uploads draft bodies or local evidence files. It uses the optional token for authorization only. Receipts may contain private paths, error strings and repository quotes. Handle them accordingly.
 
-The tool never runs draft commands or repository code. It uses no LLM, AI-text detection, reporter scoring or maintainer automation. All output is local.
+The core uses no AI-text detection, reporter scoring or maintainer automation. No mode extracts commands from the draft for execution.
 
 ```sh
 python3 -m unittest discover -v
 python3 -m tests.replay
 ```
 
-The tests inject an in-memory REST client and mock the HTTP transport. The replay prints expected and actual verdicts, exit codes and the number of false GO results among expected non-GO cases. [MIT licensed](LICENSE).
+The offline tests inject an in-memory REST client, mock the HTTP transport and use temporary Git repositories and fake executables. The replay prints expected and actual verdicts, exit codes and the number of false GO results among expected non-GO cases. [MIT licensed](LICENSE).
