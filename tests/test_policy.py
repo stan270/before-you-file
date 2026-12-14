@@ -1,6 +1,6 @@
 import unittest
 
-from .fixtures import BASE, run
+from .fixtures import BASE, PATH, SOURCE, run
 
 
 class PolicyTests(unittest.TestCase):
@@ -13,7 +13,7 @@ class PolicyTests(unittest.TestCase):
                      "Please do not use AI to submit issues."):
             with self.subTest(line=line):
                 path = ".github/CONTRIBUTING.md"
-                code, r = run(files={path: "# Rules\n" + line})
+                code, r = run(files={PATH: SOURCE, path: "# Rules\n" + line})
                 self.assertEqual(code, 13)
                 self.assertEqual(r["policy"]["quotes"],
                                  [dict(path=path, line=2, text=line, status="prohibited")])
@@ -24,25 +24,26 @@ class PolicyTests(unittest.TestCase):
                      "No AI-generated issues without review.", "Issues must include a log.",
                      "No AI-generated issues\nwithout review.", "~~~\nNo AI-generated issues.\n~~~"):
             with self.subTest(line=line):
-                code, r = run(files={"AGENTS.md": line})
+                code, r = run(files={PATH: SOURCE, "AGENTS.md": line})
                 self.assertEqual(code, 14)
                 self.assertEqual(r["policy"]["quotes"][0]["status"], "review")
                 self.assertTrue(r["unchecked"])
 
     def test_template_rules_and_readme_fallback(self):
         path = ".github/ISSUE_TEMPLATE/config.yml"
-        code, r = run(files={path: "blank_issues_enabled: false", "README.md": "Report issues here."})
+        code, r = run(files={PATH: SOURCE, path: "blank_issues_enabled: false", "README.md": "Report issues here."})
         self.assertEqual(code, 14)
         self.assertEqual(r["policy"]["files"], [path, "README.md"])
         self.assertIn(BASE + "/contents/.github/ISSUE_TEMPLATE", str(r["sources"]))
-        code, r = run(files={"CONTRIBUTING": "Report issues here.", "README.md": "General overview."})
+        code, r = run(files={PATH: SOURCE, "CONTRIBUTING": "Report issues here.", "README.md": "General overview."})
         self.assertEqual(code, 0)
         self.assertEqual(r["policy"]["files"], ["CONTRIBUTING"])
         self.assertEqual(r["policy"]["quotes"][0]["status"], "info")
 
     def test_limits_and_unreadable_files_fail_closed(self):
+        # The claimed file adds a root directory, bringing the last listing to 1,000 entries.
         for files in ({"AGENTS.md": b"\x00"}, {"AGENTS.md": "issues\n" * 61},
-                      {f"CONTRIBUTING-{i}": "" for i in range(13)}, {str(i): "" for i in range(1000)}):
-            code, r = run(files=files)
+                      {f"CONTRIBUTING-{i}": "" for i in range(13)}, {str(i): "" for i in range(999)}):
+            code, r = run(files={PATH: SOURCE, **files})
             self.assertEqual(code, 14)
             self.assertTrue(r["unchecked"])

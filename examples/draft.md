@@ -1,5 +1,7 @@
 # Exporting a cobalt palette drops the final swatch
 
+The CSV exporter is in `src/palette.py`.
+
 ## Steps to reproduce
 1. Create a palette containing three cobalt swatches.
 2. Export it as CSV and count the data rows.

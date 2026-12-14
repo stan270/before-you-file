@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from before_you_file.__main__ import parser
 from before_you_file.draft import parse
-from .fixtures import DRAFT, HEAD, PATH, TITLE, Fake, run
+from .fixtures import DRAFT, HEAD, NO_CLAIM, OLD, PATH, TITLE, Fake, run
 
 
 class DraftTests(unittest.TestCase):
@@ -65,8 +65,32 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(run(text=DRAFT + "\n#" + " " + TITLE, flags=["--title", TITLE])[0], 12)
 
     def test_inline_path_is_checked(self):
-        code, report = run(text=DRAFT + "\n`missing.py`")
+        code, report = run(text=DRAFT.replace(PATH, "missing.py"))
         self.assertEqual((code, report["claims"][0]["status"]), (12, "not_found"))
+
+    def test_single_path_is_verified_at_head(self):
+        for source, text, flags in (("inline", DRAFT, []), ("explicit", NO_CLAIM, ["--path", PATH])):
+            with self.subTest(source=source):
+                code, r = run(text=text, flags=flags)
+                self.assertEqual((code, r["verdict"]), (0, "GO"))
+                self.assertEqual(r["draft"]["path_source"], source)
+                self.assertEqual(r["claims"], [
+                    dict(kind="path", value=PATH, status="matched", matches=[PATH])])
+
+    def test_complete_draft_without_path_stays_local(self):
+        for sha in (HEAD, OLD):
+            for flags in ([], ["--symbol", "encode"], ["--error-text", "missing"],
+                          ["--evidence", __file__]):
+                with self.subTest(sha=sha, flags=flags):
+                    client = Fake()
+                    code, r = run(text=NO_CLAIM, sha=sha, flags=flags, client=client)
+                    self.assertEqual((code, r["verdict"]), (12, "NEEDS_EVIDENCE"))
+                    self.assertTrue(all(r["draft"]["sections"].values()))
+                    self.assertEqual(len(r["needs_evidence"]), 1)
+                    self.assertIn("--path", r["needs_evidence"][0])
+                    self.assertEqual(client.calls, [])
+                    self.assertEqual(r["sources"], [])
+                    self.assertTrue(all(c["status"] == "not_checked" for c in r["claims"]))
 
     def test_local_evidence_and_draft_are_inert(self):
         with TemporaryDirectory() as folder:
@@ -86,8 +110,7 @@ class DraftTests(unittest.TestCase):
 
     def test_invalid_inputs_stay_local(self):
         for options in (dict(sha=HEAD[:7]), dict(sha="main"), dict(flags=["--path", "../private"]),
-                        dict(flags=["--repo", "owner/project/jobs"]), dict(flags=["--title", "Bug error"]),
-                        dict(flags=["--symbol", "encode"]), dict(flags=["--error-text", "missing"])):
+                        dict(flags=["--repo", "owner/project/jobs"]), dict(flags=["--title", "Bug error"])):
             with self.subTest(options=options):
                 code, report = run(**options)
                 self.assertEqual((code, report["sources"]), (12, []))

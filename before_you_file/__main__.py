@@ -15,7 +15,8 @@ def parser():
     cli.add_argument("--tested-sha", required=True, help="full 40-hex commit ID")
     cli.add_argument("--title", help="override the Markdown H1")
     cli.add_argument("--evidence", action="append", default=[], type=Path, help="local file (repeatable)")
-    cli.add_argument("--path", action="append", default=[], help="replace inferred paths (repeatable)")
+    cli.add_argument("--path", action="append", default=[],
+                     help="repository file (repeatable, replaces inferred paths, required if none inferred)")
     cli.add_argument("--symbol", action="append", default=[], help="case-sensitive symbol (repeatable)")
     cli.add_argument("--error-text", action="append", default=[], help="exact error substring (repeatable)")
     cli.add_argument("--json", action="store_true", help="print the receipt as JSON")

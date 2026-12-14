@@ -99,10 +99,10 @@ def preflight(args, needs):
 
     draft["path_source"] = "explicit" if args.path else "inline"
     paths = args.path or draft["inferred_paths"]
-    if any(not valid_path(p) for p in paths):
+    if not paths:
+        needs.append("Supply at least one repository file path with --path or in backticks, e.g. `src/file.py`")
+    elif any(not valid_path(p) for p in paths):
         needs.append("Use repository-relative file paths without dot segments")
-    if not paths and (args.symbol or args.error_text):
-        needs.append("Supply a file path for symbol and error checks")
     claims = []
     for kind, values in (("path", paths), ("symbol", args.symbol), ("error", args.error_text)):
         for value in dict.fromkeys(values):

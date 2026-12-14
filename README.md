@@ -16,7 +16,7 @@ python3 -m tests.replay
 
 The short SHA deliberately returns `NEEDS_EVIDENCE` (exit 12) before any network request. The replay exercises all verdicts with offline responses. [See the 30 constructed cases](tests/replay.md). They measure agreement with the fixture expectations only.
 
-For a real check, replace the repository, draft, evidence, claims and SHA below with your own. Use the full commit you actually tested. Remove optional flags that do not apply.
+For a real check, use your own repository, draft and full tested commit SHA. **Claim at least one repository file** with `--path` or an inline path as in [the example](examples/draft.md). Symbols, error text and local evidence files are optional.
 
 ```sh
 python3 -m before_you_file \
@@ -41,9 +41,11 @@ Use [the example](examples/draft.md) as a starting point. Supply a UTF-8 Markdow
 
 HTML comments, empty list markers and common placeholders such as `TODO` and `TBD` do not count. Fenced headings and paths are ignored. `--title` supplies or replaces the title. Multiple H1s fail even with an override. A title needs two distinct informative words. [The parser](before_you_file/draft.py) defines accepted labels and file extensions.
 
+Without an explicit or inferred file path, the CLI returns `NEEDS_EVIDENCE` (exit 12) before any network request. This applies even with a complete draft, the current HEAD SHA and a nonempty evidence file.
+
 - `--evidence FILE` checks that a regular local file exists and has a positive byte count. Only the path and size enter the receipt. Contents and relevance are unverified.
 - `--path PATH` names an exact, repository-relative file. Providing any explicit path replaces **all** inferred paths. Otherwise the parser accepts single-backtick spans such as `` `src/palette.py` `` with a known extension and only word characters, dots, slashes and hyphens. It ignores absolute paths, dot segments, line numbers, URLs, commands, spaces and unrecognized extensions. Use explicit paths for unusual names.
-- `--symbol NAME` checks a case-sensitive literal bounded by non-word characters or file ends. `--error-text TEXT` checks a case-sensitive literal substring. Each must occur in at least one selected file. A path is required for either flag. Text in comments and strings counts. There is no parsing of definitions, data flow or runtime behavior.
+- `--symbol NAME` checks a case-sensitive literal bounded by non-word characters or file ends. `--error-text TEXT` checks a case-sensitive literal substring. Each must occur in at least one selected file. Text in comments and strings counts. There is no parsing of definitions, data flow or runtime behavior.
 
 Repeat these four flags as needed. More than five distinct code claims in total returns `UNCLEAR` before contacting GitHub. The SHA must be 40 hexadecimal characters. No attempt is made to tie a log or draft to the supplied commit.
 
@@ -66,7 +68,7 @@ A confirmed prohibition or changed path can still be reported when a later check
 
 ## What gets checked
 
-**Upstream.** The default branch lookup establishes HEAD. All content reads use that SHA. A different tested commit must resolve and [the comparison](https://docs.github.com/en/rest/commits/commits#compare-two-commits) must show HEAD ahead of it. The net diff includes previous names for renames. A different SHA with no claimed paths, diverged history or a potentially capped list of 300 files cannot pass. Unchanged paths do not rule out changes in dependencies or reverted edits. A pinned file 404 counts as missing. A missing commit or inaccessible policy listing leaves coverage uncertain. Literal checks require complete UTF-8 file contents.
+**Upstream.** The default branch lookup establishes HEAD. All content reads use that SHA. A different tested commit must resolve and [the comparison](https://docs.github.com/en/rest/commits/commits#compare-two-commits) must show HEAD ahead of it. The net diff includes previous names for renames. Diverged history or a potentially capped list of 300 files prevents GO. Unchanged paths do not rule out changes in dependencies or reverted edits. A pinned file 404 counts as missing. A missing commit or inaccessible policy listing leaves coverage uncertain. Literal checks require complete UTF-8 file contents.
 
 **Rules.** The scanner lists the root, `.github` and `docs` for `CONTRIBUTING*`, `AGENTS.md` and issue templates. It checks files in `.github/ISSUE_TEMPLATE` and falls back to root README files when no contributing guide is present. It reads up to 12 documents and records up to 60 matching lines of at most 1,000 characters with path and line number. A [directory listing](https://docs.github.com/en/rest/repos/contents#get-repository-content) of 1,000 entries, an exceeded limit or an unreadable selected document prevents GO.
 
@@ -94,4 +96,4 @@ python3 -m unittest discover -v
 python3 -m tests.replay
 ```
 
-The tests inject an in-memory REST client and mock the HTTP transport. The replay prints expected and actual verdicts, exit codes and the false GO count. [MIT licensed](LICENSE).
+The tests inject an in-memory REST client and mock the HTTP transport. The replay prints expected and actual verdicts, exit codes and the number of false GO results among expected non-GO cases. [MIT licensed](LICENSE).

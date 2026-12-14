@@ -19,6 +19,7 @@ SYMBOL = "write_swatches"
 ERROR = "CSV row capacity exceeded"
 SOURCE = f'def {SYMBOL}():\n    raise ValueError("{ERROR}")'
 DRAFT = (Path(__file__).resolve().parents[1] / "examples/draft.md").read_text(encoding="utf-8")
+NO_CLAIM = DRAFT.replace(f"`{PATH}`", "the palette module")
 TITLE = DRAFT.splitlines()[0][2:]
 FLAGS = ["--path", PATH, "--symbol", SYMBOL, "--error-text", ERROR]
 

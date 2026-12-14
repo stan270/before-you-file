@@ -36,8 +36,6 @@ def upstream(repo, report):
     paths = {c["value"] for c in report["claims"] if c["kind"] == "path"}
     info["changed_claims"] = sorted(paths & changed_names(diff["files"]))
     info["compared_files"] = len(diff["files"])
-    if not paths:
-        report["unchecked"].append("Different SHA and no claimed files to establish freshness")
     if len(diff["files"]) >= 300:
         report["unchecked"].append("Comparison may be truncated at 300 files")
 

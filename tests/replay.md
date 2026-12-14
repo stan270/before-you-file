@@ -4,8 +4,8 @@ These cases check specific decisions. They do not measure real-world accuracy.
 
 | # | Group | Case | Expected | Actual | Exit |
 |--:|---|---|---|---|--:|
-| 1 | Clean | Complete draft at HEAD | GO | GO | 0 |
-| 2 | Clean | All three code claims match | GO | GO | 0 |
+| 1 | Clean | Inferred path matches at HEAD | GO | GO | 0 |
+| 2 | Clean | All three explicit claims match | GO | GO | 0 |
 | 3 | Clean | Older test, unrelated change | GO | GO | 0 |
 | 4 | Clean | Only generic title word shared | GO | GO | 0 |
 | 5 | Clean | PR changes unrelated file | GO | GO | 0 |
@@ -19,7 +19,7 @@ These cases check specific decisions. They do not measure real-world accuracy.
 | 13 | Code | Missing path | NEEDS_EVIDENCE | NEEDS_EVIDENCE | 12 |
 | 14 | Code | Missing symbol | NEEDS_EVIDENCE | NEEDS_EVIDENCE | 12 |
 | 15 | Code | Missing exact text | NEEDS_EVIDENCE | NEEDS_EVIDENCE | 12 |
-| 16 | Draft | Two titles | NEEDS_EVIDENCE | NEEDS_EVIDENCE | 12 |
+| 16 | Draft | Complete draft at HEAD with no claims | NEEDS_EVIDENCE | NEEDS_EVIDENCE | 12 |
 | 17 | Draft | Missing steps | NEEDS_EVIDENCE | NEEDS_EVIDENCE | 12 |
 | 18 | Draft | Missing expected | NEEDS_EVIDENCE | NEEDS_EVIDENCE | 12 |
 | 19 | Draft | Missing actual | NEEDS_EVIDENCE | NEEDS_EVIDENCE | 12 |
@@ -33,6 +33,6 @@ These cases check specific decisions. They do not measure real-world accuracy.
 | 27 | Coverage | Search timed out | UNCLEAR | UNCLEAR | 14 |
 | 28 | Coverage | Truncated results | UNCLEAR | UNCLEAR | 14 |
 | 29 | Coverage | PR files unavailable | UNCLEAR | UNCLEAR | 14 |
-| 30 | Coverage | Old test without paths | UNCLEAR | UNCLEAR | 14 |
+| 30 | Coverage | Diverged history | UNCLEAR | UNCLEAR | 14 |
 
-30/30 verdicts and exit codes matched. False GO count = 0.
+30/30 verdicts and exit codes matched. 0 false GO among 25 expected non-GO cases.

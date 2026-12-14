@@ -1,6 +1,6 @@
 """Generate a deterministic Markdown table from 30 constructed CLI cases."""
 from before_you_file.github import Unavailable
-from .fixtures import (BASE, DRAFT, ERROR, FLAGS, OLD, PATH, SYMBOL, TITLE,
+from .fixtures import (BASE, DRAFT, ERROR, FLAGS, NO_CLAIM, OLD, PATH, SOURCE, SYMBOL, TITLE,
                        changed, issue, pr, run)
 
 PATH_FLAG = ["--path", PATH]
@@ -9,8 +9,8 @@ CODES = {"GO": 0, "DUPLICATE": 10, "STALE": 11, "NEEDS_EVIDENCE": 12, "GATED": 1
 
 def cases():
     yield "Clean", [
-        ("Complete draft at HEAD", "GO", {}),
-        ("All three code claims match", "GO", dict(flags=FLAGS)),
+        ("Inferred path matches at HEAD", "GO", {}),
+        ("All three explicit claims match", "GO", dict(text=NO_CLAIM, flags=FLAGS)),
         ("Older test, unrelated change", "GO", dict(sha=OLD, flags=PATH_FLAG,
             diff={"status": "ahead", "files": [changed("docs/help.md")]})),
         ("Only generic title word shared", "GO", dict(items=[issue("Error exporting")],
@@ -36,18 +36,21 @@ def cases():
         ("Missing exact text", "NEEDS_EVIDENCE", dict(flags=FLAGS, files={PATH: SYMBOL})),
     ]
     yield "Draft", [
-        ("Two titles", "NEEDS_EVIDENCE", dict(text="# Another title\n" + DRAFT)),
+        ("Complete draft at HEAD with no claims", "NEEDS_EVIDENCE", dict(text=NO_CLAIM)),
         ("Missing steps", "NEEDS_EVIDENCE", dict(text=DRAFT.replace("## Steps to reproduce", "## Notes"))),
         ("Missing expected", "NEEDS_EVIDENCE", dict(text=DRAFT.replace("## Expected behavior", "## Notes"))),
         ("Missing actual", "NEEDS_EVIDENCE", dict(text=DRAFT.replace("## Actual behavior", "## Notes"))),
         ("Missing environment", "NEEDS_EVIDENCE", dict(text=DRAFT.split("## Environment")[0])),
     ]
     yield "Policy", [
-        ("Explicit issue ban", "GATED", dict(files={"CONTRIBUTING.md": "No AI-generated issues."})),
-        ("Explicit agent ban", "GATED", dict(files={"AGENTS.md": "AI agents must not file issues."})),
-        ("Explicit contribution ban", "GATED", dict(files={"README.md": "AI-generated contributions are prohibited."})),
-        ("Conditional issue ban", "UNCLEAR", dict(files={"docs/CONTRIBUTING": "No AI-generated issues without review."})),
-        ("Template disclosure rule", "UNCLEAR", dict(files={".github/ISSUE_TEMPLATE/bug.yml": "Disclose AI use."})),
+        ("Explicit issue ban", "GATED", dict(files={PATH: SOURCE, "CONTRIBUTING.md": "No AI-generated issues."})),
+        ("Explicit agent ban", "GATED", dict(files={PATH: SOURCE, "AGENTS.md": "AI agents must not file issues."})),
+        ("Explicit contribution ban", "GATED", dict(files={PATH: SOURCE,
+            "README.md": "AI-generated contributions are prohibited."})),
+        ("Conditional issue ban", "UNCLEAR", dict(files={PATH: SOURCE,
+            "docs/CONTRIBUTING": "No AI-generated issues without review."})),
+        ("Template disclosure rule", "UNCLEAR", dict(files={PATH: SOURCE,
+            ".github/ISSUE_TEMPLATE/bug.yml": "Disclose AI use."})),
     ]
     yield "Coverage", [
         ("Rate limit", "UNCLEAR", dict(fail={"/search/issues": Unavailable("HTTP 429: rate limit")})),
@@ -55,7 +58,7 @@ def cases():
         ("Truncated results", "UNCLEAR", dict(page={"total_count": 20})),
         ("PR files unavailable", "UNCLEAR", dict(items=[pr(body=None)],
             fail={BASE + "/pulls/1/files": Unavailable("HTTP 502")})),
-        ("Old test without paths", "UNCLEAR", dict(sha=OLD)),
+        ("Diverged history", "UNCLEAR", dict(sha=OLD, diff={"status": "diverged"})),
     ]
 
 
@@ -75,8 +78,10 @@ def main():
     for i, row in enumerate(results, 1):
         print("|", i, "|", " | ".join(map(str, row)), "|")
     passed = sum(e == a and CODES[e] == c for _, _, e, a, c in results)
+    non_go = sum(e != "GO" for _, _, e, _, _ in results)
     false_go = sum(e != "GO" and a == "GO" for _, _, e, a, _ in results)
-    print(f"\n{passed}/{len(results)} verdicts and exit codes matched. False GO count = {false_go}.")
+    print(f"\n{passed}/{len(results)} verdicts and exit codes matched. "
+          f"{false_go} false GO among {non_go} expected non-GO cases.")
     return int(passed != 30 or len(results) != 30)
 
 
